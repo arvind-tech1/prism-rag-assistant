@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0d12" />
+  <title>Prism — AI Knowledge Workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Auth View -->
+    <div class="auth-shell hidden" id="authView">
+      <section class="auth-art">
+        <div class="orb orb-one"></div>
+        <div class="orb orb-two"></div>
+        <div class="brand-mark"><span class="brand-icon">P</span><span>PRISM</span></div>
+        <div class="auth-art-copy">
+          <p class="eyebrow">INTELLIGENT KNOWLEDGE BASE</p>
+          <h1>Think deeper with everything you know.</h1>
+          <p>Upload PDFs, Word documents, and notes. Ask grounded questions with hybrid search, reranked citations, and multi-document synthesis.</p>
+          <div class="auth-feature-pills">
+            <span>Hybrid Semantic + BM25</span>
+            <span>PDF · DOCX · TXT · MD</span>
+            <span>Live Streaming Citations</span>
+          </div>
+        </div>
+      </section>
+      <main class="auth-panel">
+        <form class="auth-card" id="authForm">
+          <div class="mobile-brand"><span class="brand-icon">P</span><span>PRISM</span></div>
+          <p class="eyebrow" id="authEyebrow">WELCOME BACK</p>
+          <h2 id="authTitle">Sign in to your workspace</h2>
+
+          <label id="fullNameGroup" class="hidden">
+            Full name
+            <input id="fullName" type="text" autocomplete="name" placeholder="Alex Rivera" maxlength="120">
+          </label>
+
+          <label>
+            Email address
+            <input id="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+          </label>
+
+          <label>
+            Password
+            <div class="password-field">
+              <input id="password" type="password" autocomplete="current-password" placeholder="Minimum 8 characters" minlength="8" required>
+              <button type="button" class="password-toggle" id="togglePassword" aria-label="Show password">Show</button>
+            </div>
+          </label>
+
+          <p class="form-error" id="authError"></p>
+          <button class="primary-button" id="authSubmit" type="submit">Continue <span>→</span></button>
+          <p class="auth-switch">
+            <span id="authSwitchText">New to Prism?</span>
+            <button type="button" id="authSwitch">Create an account</button>
+          </p>
+        </form>
+      </main>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="workspace hidden" id="workspace">
+      <aside class="sidebar" id="sidebar">
+        <header class="sidebar-header">
+          <div class="brand"><span class="brand-icon">P</span><span class="brand-name">PRISM</span></div>
+          <button class="icon-button sidebar-toggle" id="sidebarToggle" title="Collapse sidebar" aria-label="Collapse sidebar"><span>‹</span></button>
+        </header>
+
+        <button class="new-chat" id="newChat">
+          <span class="plus">＋</span>
+          <span>New conversation</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+
+        <label class="search-box">
+          <span>⌕</span>
+          <input id="chatSearch" placeholder="Search conversations" aria-label="Search conversations">
+        </label>
+
+        <nav class="history" id="history"></nav>
+
+        <div class="sidebar-section">
+          <div class="section-heading">
+            <span>Knowledge base</span>
+            <div class="section-actions">
+              <button id="openLibraryBtn" class="text-btn" title="Open Document Library">Library</button>
+              <button id="sidebarUpload" class="text-icon" title="Upload document" aria-label="Upload document">＋</button>
+            </div>
+          </div>
+          <div id="documentList" class="document-list"></div>
+        </div>
+
+        <footer class="sidebar-footer">
+          <button class="footer-button" id="themeToggle">
+            <span class="theme-icon">◐</span>
+            <span id="themeLabel">Dark mode</span>
+          </button>
+          <div class="profile-wrap">
+            <button class="profile-button" id="profileButton" aria-haspopup="true" aria-expanded="false">
+              <span class="avatar" id="avatar">U</span>
+              <span class="profile-copy">
+                <strong id="profileName">User</strong>
+                <small id="profileEmail">Personal workspace</small>
+              </span>
+              <span>•••</span>
+            </button>
+            <div class="popover-menu hidden" id="profileMenu">
+              <button type="button" id="editProfileBtn">Edit profile</button>
+              <button type="button" id="menuLibraryBtn">Document library</button>
+              <hr />
+              <button type="button" class="danger" id="logoutBtn">Sign out</button>
+            </div>
+          </div>
+        </footer>
+      </aside>
+      <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+      <!-- Chat Area -->
+      <main class="chat-shell">
+        <header class="chat-header">
+          <button class="icon-button mobile-menu" id="mobileMenu" aria-label="Open menu">☰</button>
+          <div class="chat-title">
+            <span class="status-dot"></span>
+            <div>
+              <strong id="chatTitle">New conversation</strong>
+              <small id="chatStatus">Grounded in all documents · Hybrid search</small>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button class="pill-button" id="scopeButton" title="Filter which documents this chat searches">
+              <span>⊕</span>
+              <span id="scopeButtonLabel">All docs</span>
+            </button>
+            <button class="icon-button" id="libraryHeaderBtn" title="Document library & compare" aria-label="Document library">▤</button>
+            <button class="icon-button" id="documentsButton" title="Toggle sources panel" aria-label="Sources panel">◫</button>
+            <div class="more-wrap">
+              <button class="icon-button" id="moreButton" title="Conversation options" aria-label="More options">•••</button>
+              <div class="popover-menu right hidden" id="chatMoreMenu">
+                <button type="button" id="renameChatBtn">Rename conversation</button>
+                <button type="button" id="exportChatBtn">Export as Markdown</button>
+                <button type="button" id="clearScopeBtn">Reset document scope</button>
+                <hr />
+                <button type="button" class="danger" id="deleteChatBtn">Delete conversation</button>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section class="conversation" id="conversation">
+          <div class="welcome" id="welcome">
+            <div class="welcome-orbit"><span class="brand-icon large">P</span></div>
+            <p class="welcome-kicker">YOUR PERSONAL KNOWLEDGE AI</p>
+            <h1>Your Knowledge.<br><span>One Conversation Away.</span></h1>
+            <p class="welcome-subtitle">Upload PDF, DOCX, TXT, or Markdown files and get streaming, citation-backed answers powered by hybrid semantic + BM25 search.</p>
+
+            <div class="welcome-stats" id="welcomeStats">
+              <div class="stat-pill"><strong id="statDocs">0</strong><span>Documents</span></div>
+              <div class="stat-pill"><strong id="statPages">0</strong><span>Pages / Sections</span></div>
+              <div class="stat-pill"><strong id="statChats">0</strong><span>Conversations</span></div>
+            </div>
+
+            <div class="prompt-grid">
+              <button class="prompt-card" data-prompt="Summarize the key points across my uploaded documents.">
+                <span class="prompt-icon">≋</span>
+                <span><strong>Summarize</strong><small>Get the big picture</small></span>
+                <b>↗</b>
+              </button>
+              <button class="prompt-card" data-prompt="Explain the key concepts from my documents in simple terms.">
+                <span class="prompt-icon">◇</span>
+                <span><strong>Explain concepts</strong><small>Make complex ideas clear</small></span>
+                <b>↗</b>
+              </button>
+              <button class="prompt-card" data-prompt="Find and highlight the most important facts, deadlines, or metrics in my documents.">
+                <span class="prompt-icon">⌕</span>
+                <span><strong>Find insights</strong><small>Discover what matters</small></span>
+                <b>↗</b>
+              </button>
+              <button class="prompt-card" data-prompt="Compare the key information and differences across my uploaded documents.">
+                <span class="prompt-icon">⇄</span>
+                <span><strong>Compare documents</strong><small>Connect the details</small></span>
+                <b>↗</b>
+              </button>
+            </div>
+          </div>
+          <div class="messages hidden" id="messages"></div>
+        </section>
+
+        <footer class="composer-region">
+          <div class="scope-bar hidden" id="scopeBar">
+            <span class="scope-bar-label">Scoped to:</span>
+            <div class="scope-chips" id="scopeChips"></div>
+            <button type="button" class="scope-clear" id="clearScopeInline">Clear</button>
+          </div>
+
+          <div class="upload-progress hidden" id="uploadProgress">
+            <span id="uploadName">Uploading document...</span>
+            <div><i id="uploadBar"></i></div>
+          </div>
+
+          <form class="composer" id="composer">
+            <textarea id="questionInput" rows="1" maxlength="4000" placeholder="Ask anything about your documents... (Shift+Enter for new line)"></textarea>
+            <div class="composer-actions">
+              <label class="hybrid-toggle" title="Combine semantic vector search with BM25 keyword matching">
+                <input type="checkbox" id="hybridToggle" checked>
+                <span>Hybrid</span>
+              </label>
+              <input type="file" id="fileInput" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown" hidden>
+              <button type="button" class="attachment-button" id="attachButton" title="Upload PDF, DOCX, TXT, or MD" aria-label="Attach document"><span>＋</span></button>
+              <button type="submit" class="send-button" id="sendButton" title="Send message" aria-label="Send message"><span>↑</span></button>
+            </div>
+          </form>
+          <p class="composer-note">Prism answers strictly from your indexed documents with inline citations. Verify critical details.</p>
+        </footer>
+      </main>
+
+      <!-- Sources Panel -->
+      <aside class="sources-panel" id="sourcesPanel">
+        <header>
+          <div>
+            <p class="eyebrow">DOCUMENT SOURCES</p>
+            <h3>References</h3>
+          </div>
+          <button class="icon-button" id="closeSources" aria-label="Close sources">×</button>
+        </header>
+        <div id="sourceContent"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Document Library & AI Tools Modal -->
+  <div class="modal-backdrop hidden" id="libraryModal" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
+    <div class="modal-card modal-wide">
+      <header class="modal-header">
+        <div>
+          <p class="eyebrow">KNOWLEDGE LIBRARY</p>
+          <h3 id="libraryTitle">Documents & Multi-Document AI</h3>
+        </div>
+        <button class="icon-button" id="closeLibraryModal" aria-label="Close library">×</button>
+      </header>
+
+      <div class="library-toolbar">
+        <input type="search" id="librarySearch" class="text-input" placeholder="Filter documents by filename...">
+        <select id="libraryTypeFilter" class="select-input" aria-label="Filter by file type">
+          <option value="">All types</option>
+          <option value=".pdf">PDF</option>
+          <option value=".docx">DOCX</option>
+          <option value=".txt">TXT</option>
+          <option value=".md">Markdown</option>
+        </select>
+        <button type="button" class="secondary-button" id="libraryUploadBtn">＋ Upload file</button>
+      </div>
+
+      <div class="library-selection-bar hidden" id="librarySelectionBar">
+        <span id="selectedCountLabel">0 selected</span>
+        <div class="selection-actions">
+          <button type="button" class="secondary-button small" id="applyScopeBtn">Scope chat to selected</button>
+          <button type="button" class="primary-button small" id="compareDocsBtn">Compare selected</button>
+        </div>
+      </div>
+
+      <div class="modal-split">
+        <div class="library-list" id="libraryList"></div>
+        <div class="library-detail" id="libraryDetail">
+          <div class="empty-detail">
+            <strong>Select a document</strong>
+            <p>View indexed chunks, generate an AI summary, or select 2–5 documents to compare side by side.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Profile Modal -->
+  <div class="modal-backdrop hidden" id="profileModal" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+    <div class="modal-card">
+      <header class="modal-header">
+        <div>
+          <p class="eyebrow">ACCOUNT</p>
+          <h3 id="profileModalTitle">Workspace Profile</h3>
+        </div>
+        <button class="icon-button" id="closeProfileModal" aria-label="Close profile modal">×</button>
+      </header>
+      <form id="profileForm" class="modal-form">
+        <label>
+          Email address
+          <input type="email" id="profileFormEmail" class="text-input" disabled>
+        </label>
+        <label>
+          Display name
+          <input type="text" id="profileFormName" class="text-input" placeholder="Your name" maxlength="120">
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="secondary-button" id="cancelProfileBtn">Cancel</button>
+          <button type="submit" class="primary-button small">Save changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
