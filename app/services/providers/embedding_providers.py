@@ -140,7 +140,15 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
                 "Embedding API rate limit or quota exceeded."
             ) from exc
         except (APIConnectionError, APIError) as exc:
-            raise ProviderExecutionError("Embedding API service is unavailable.") from exc
+            logger.exception("Embedding API error for model %s", self.model_name)
+            status = getattr(exc, "status_code", None)
+            if status == 404:
+                raise ProviderConfigurationError(
+                    f"Embedding model '{self.model_name}' was not found on the configured endpoint."
+                ) from exc
+            raise ProviderExecutionError(
+                f"Embedding API service error ({status or type(exc).__name__})."
+            ) from exc
 
     def health_check(self) -> dict[str, Any]:
         configured = bool(self.api_key and self.api_key != "replace-with-your-key")

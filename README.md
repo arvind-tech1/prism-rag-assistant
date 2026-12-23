@@ -13,6 +13,9 @@ pinned: false
 
 A production-ready, multi-user Retrieval-Augmented Generation (RAG) workspace built with **FastAPI**, **PostgreSQL / SQLAlchemy**, **Alembic**, **ChromaDB**, **Sentence Transformers**, and **configurable LLM providers (Local Ollama or OpenAI)**. Upload PDF, DOCX, TXT, and Markdown documents, index them locally with hybrid semantic + BM25 search and reranking, and chat with streaming responses, conversation memory, and verifiable page/section citations — **100% locally with zero API credits required**, or via OpenAI.
 
+- **Live Demo:** https://prism-rag-assistant.onrender.com
+- **Interactive API Docs:** https://prism-rag-assistant.onrender.com/docs
+
 ---
 
 ## Key Capabilities

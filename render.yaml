@@ -25,7 +25,7 @@ services:
       - key: EMBEDDING_PROVIDER
         value: openai
       - key: OPENAI_EMBEDDING_MODEL
-        value: text-embedding-004
+        value: gemini-embedding-001
       - key: CHROMA_PATH
         value: /data/chroma
       - key: UPLOAD_DIR

@@ -8,7 +8,7 @@ This project includes a slim cloud image ([Dockerfile.cloud](../Dockerfile.cloud
 1. **LLM + Embeddings Key (easiest: single free Google Gemini key):**
    - Create a free API key at https://aistudio.google.com/apikey
    - `LLM_PROVIDER=openai`, `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `OPENAI_MODEL=gemini-2.5-flash`
-   - `EMBEDDING_PROVIDER=openai`, `OPENAI_EMBEDDING_MODEL=text-embedding-004`
+   - `EMBEDDING_PROVIDER=openai`, `OPENAI_EMBEDDING_MODEL=gemini-embedding-001`
    *(Alternative: use **Groq** `https://api.groq.com/openai/v1` for LLM + **Hugging Face** `EMBEDDING_PROVIDER=huggingface` with your `HF_TOKEN` for `all-MiniLM-L6-v2` embeddings.)*
 2. **Free Permanent PostgreSQL (optional, recommended):**
    - Create a free database at https://neon.tech and copy its connection string into `DATABASE_URL` (or use `sqlite:////data/rag.db` for quick demos).
