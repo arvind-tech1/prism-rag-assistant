@@ -250,3 +250,37 @@ def test_huggingface_inference_embedding_provider(monkeypatch):
     assert len(vecs) == 2
     assert pytest.approx(vecs[0], rel=1e-4) == [0.6, 0.8]
     assert pytest.approx(vecs[1], rel=1e-4) == [0.0, 1.0]
+
+
+def test_openai_embedding_batches_large_inputs_and_llm_stream_falls_back(monkeypatch):
+    batch_sizes = []
+
+    class _FakeEmbeddingsAPI:
+        def create(self, model, input):
+            batch_sizes.append(len(input))
+            return SimpleNamespace(
+                data=[SimpleNamespace(index=i, embedding=[3.0, 4.0]) for i in range(len(input))]
+            )
+
+    emb_provider = OpenAIEmbeddingProvider(api_key="test-key", model_name="gemini-embedding-001")
+    monkeypatch.setattr(
+        emb_provider,
+        "_client",
+        lambda: SimpleNamespace(embeddings=_FakeEmbeddingsAPI()),
+    )
+    vectors = emb_provider.embed_texts([f"chunk {i}" for i in range(45)])
+    assert len(vectors) == 45
+    assert batch_sizes == [20, 20, 5]
+
+    class _StreamFailChatCompletions:
+        def create(self, **kwargs):
+            if kwargs.get("stream"):
+                raise RuntimeError("Stream hiccup")
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="Fallback non-stream answer [1]."))]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=_StreamFailChatCompletions()))
+    llm = OpenAILLMProvider(model_name="gemini-2.5-flash", client=fake_client)
+    output = "".join(llm.stream([{"role": "user", "content": "Hi"}]))
+    assert output == "Fallback non-stream answer [1]."

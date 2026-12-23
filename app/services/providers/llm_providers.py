@@ -75,7 +75,11 @@ def handle_openai_error(exc: Exception) -> ProviderExecutionError | ProviderConf
             )
         return ProviderExecutionError("AI provider rate limit reached. Please wait a moment and try again.")
     if isinstance(exc, (APIConnectionError, APIError)):
-        return ProviderExecutionError("The AI provider encountered a connection or server error.")
+        status = getattr(exc, "status_code", None)
+        detail = str(getattr(exc, "message", "") or exc)[:180]
+        return ProviderExecutionError(
+            f"The AI provider returned an error ({status or type(exc).__name__}): {detail}"
+        )
     return ProviderExecutionError("The AI provider could not complete the request.")
 
 
@@ -127,15 +131,28 @@ class OpenAILLMProvider(BaseLLMProvider):
         }
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
+        yielded_any = False
         try:
             stream = client.chat.completions.create(**kwargs)
             for part in stream:
-                delta = part.choices[0].delta.content if part.choices else None
+                choices = getattr(part, "choices", None) or []
+                if not choices:
+                    continue
+                delta_obj = getattr(choices[0], "delta", None)
+                delta = getattr(delta_obj, "content", None) if delta_obj else None
                 if delta:
+                    yielded_any = True
                     yield delta
         except ProviderConfigurationError:
             raise
+        except (AuthenticationError, RateLimitError) as exc:
+            logger.exception("OpenAI streaming auth/rate error")
+            raise handle_openai_error(exc) from exc
         except Exception as exc:
+            if not yielded_any:
+                logger.warning("OpenAI streaming failed before first token (%s); falling back to non-streaming.", exc)
+                yield self.generate(messages=messages, temperature=temperature, max_tokens=max_tokens)
+                return
             logger.exception("OpenAI streaming failed")
             raise handle_openai_error(exc) from exc
 

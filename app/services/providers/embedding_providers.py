@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -129,26 +130,48 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
         if not texts:
             return []
         client = self._client()
-        try:
-            response = client.embeddings.create(model=self.model_name, input=texts)
-            ordered = sorted(response.data, key=lambda item: item.index)
-            return [_l2_normalize(list(item.embedding)) for item in ordered]
-        except AuthenticationError as exc:
-            raise ProviderConfigurationError("The configured embedding API key was rejected.") from exc
-        except RateLimitError as exc:
-            raise ProviderExecutionError(
-                "Embedding API rate limit or quota exceeded."
-            ) from exc
-        except (APIConnectionError, APIError) as exc:
-            logger.exception("Embedding API error for model %s", self.model_name)
-            status = getattr(exc, "status_code", None)
-            if status == 404:
-                raise ProviderConfigurationError(
-                    f"Embedding model '{self.model_name}' was not found on the configured endpoint."
-                ) from exc
-            raise ProviderExecutionError(
-                f"Embedding API service error ({status or type(exc).__name__})."
-            ) from exc
+        batch_size = 20
+        all_vectors: list[list[float]] = []
+
+        for start in range(0, len(texts), batch_size):
+            batch = texts[start : start + batch_size]
+            last_exc: Exception | None = None
+            for attempt in range(3):
+                try:
+                    response = client.embeddings.create(model=self.model_name, input=batch)
+                    ordered = sorted(response.data, key=lambda item: item.index)
+                    all_vectors.extend(_l2_normalize(list(item.embedding)) for item in ordered)
+                    last_exc = None
+                    break
+                except AuthenticationError as exc:
+                    raise ProviderConfigurationError("The configured embedding API key was rejected.") from exc
+                except RateLimitError as exc:
+                    last_exc = exc
+                    if attempt < 2:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    raise ProviderExecutionError(
+                        f"Embedding API rate limit or quota exceeded ({getattr(exc, 'status_code', 429)})."
+                    ) from exc
+                except (APIConnectionError, APIError) as exc:
+                    last_exc = exc
+                    status = getattr(exc, "status_code", None)
+                    if status == 404:
+                        raise ProviderConfigurationError(
+                            f"Embedding model '{self.model_name}' was not found on the configured endpoint."
+                        ) from exc
+                    if status in (None, 429, 500, 502, 503, 504) and attempt < 2:
+                        time.sleep(1.0 * (attempt + 1))
+                        continue
+                    logger.exception("Embedding API error for model %s", self.model_name)
+                    detail = str(getattr(exc, "message", "") or exc)[:180]
+                    raise ProviderExecutionError(
+                        f"Embedding API error ({status or type(exc).__name__}): {detail}"
+                    ) from exc
+            if last_exc is not None:
+                raise ProviderExecutionError(f"Embedding API failed: {last_exc}") from last_exc
+
+        return all_vectors
 
     def health_check(self) -> dict[str, Any]:
         configured = bool(self.api_key and self.api_key != "replace-with-your-key")
