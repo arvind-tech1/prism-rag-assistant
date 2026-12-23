@@ -39,8 +39,10 @@ from app.services.rag_service import (
 )
 from app.services.vector_service import (
     add_document_chunks,
+    build_db_chunk_models,
     delete_document_chunks,
     get_document_chunks,
+    rehydrate_user_vectors,
 )
 
 logger = logging.getLogger(__name__)
@@ -95,12 +97,13 @@ async def upload_document(
         if not chunks:
             raise ValueError("Document contains no extractable text")
 
-        chunk_count = add_document_chunks(
+        chunk_count, vectors, embedding_model_id = add_document_chunks(
             user_id=user.id,
             document_id=document_id,
             chunks=chunks,
             filename=safe_filename,
             file_type=ext,
+            return_vectors=True,
         )
         chunks_indexed = True
 
@@ -116,7 +119,15 @@ async def upload_document(
             chunk_count=chunk_count,
             content_hash=content_hash,
         )
+        chunk_rows = build_db_chunk_models(
+            user_id=user.id,
+            document_id=document_id,
+            chunks=chunks,
+            embeddings=vectors,
+            embedding_model=embedding_model_id,
+        )
         db.add(document)
+        db.add_all(chunk_rows)
         db.commit()
         db.refresh(document)
         return document
@@ -167,6 +178,7 @@ def list_document_chunks(
     user: User = Depends(get_current_user),
 ):
     doc = _owned_document(document_id, user.id, db)
+    rehydrate_user_vectors(db, user.id, [doc.id])
     chunks = get_document_chunks(user_id=user.id, document_id=doc.id)
     sliced = chunks[offset : offset + limit]
     return {
@@ -204,6 +216,7 @@ def summarize(
             "sources": [],
         }
 
+    rehydrate_user_vectors(db, user.id, [doc.id])
     try:
         summary, sources = summarize_document(
             user_id=user.id,
@@ -212,7 +225,13 @@ def summarize(
             style=req.style,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"{exc} If this document was uploaded before persistent vector storage was enabled "
+                "and the cloud server restarted, please delete and re-upload it once."
+            ),
+        )
     except (ProviderConfigurationError, ProviderUnavailableError) as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ProviderExecutionError as exc:
@@ -253,6 +272,7 @@ def compare(
     ordered_docs = [doc_map[doc_id] for doc_id in unique_ids]
     docs_meta = [{"id": d.id, "filename": d.filename} for d in ordered_docs]
 
+    rehydrate_user_vectors(db, user.id, unique_ids)
     try:
         comparison, sources = compare_documents(
             user_id=user.id,

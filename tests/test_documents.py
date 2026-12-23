@@ -147,3 +147,28 @@ def test_upload_rolls_back_vectors_when_db_commit_fails(client, auth_headers, mo
     )
     assert res.status_code == 422
     assert vector_service.get_collection().count() == before_count
+
+
+def test_chunks_and_vectors_rehydrate_after_chroma_wipe(client, auth_headers):
+    res = client.post(
+        "/api/v1/documents/upload",
+        headers=auth_headers,
+        files={"file": ("persist.txt", b"Persistent Neon chunks survive container restarts.", "text/plain")},
+    )
+    assert res.status_code == 201
+    doc_id = res.json()["id"]
+
+    # Simulate ephemeral container restart wiping ChromaDB while SQL/Postgres remains intact
+    from app.services import vector_service
+
+    col = vector_service.get_collection()
+    existing = col.get(include=[])
+    if existing.get("ids"):
+        col.delete(ids=existing["ids"])
+    assert vector_service.get_collection().count() == 0
+
+    chunks_res = client.get(f"/api/v1/documents/{doc_id}/chunks", headers=auth_headers)
+    assert chunks_res.status_code == 200
+    assert chunks_res.json()["total_chunks"] == 1
+    assert "Persistent Neon chunks" in chunks_res.json()["chunks"][0]["text"]
+    assert vector_service.get_collection().count() == 1

@@ -49,7 +49,29 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     owner = relationship("User", back_populates="documents")
+    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan")
     __table_args__ = (Index("ix_documents_user_created", "user_id", "created_at"),)
+
+
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    page: Mapped[int] = mapped_column(Integer, default=1)
+    chunk_index: Mapped[int] = mapped_column(Integer, default=0)
+    section: Mapped[str] = mapped_column(String(160), default="")
+    text: Mapped[str] = mapped_column(Text)
+    embedding_b64: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedding_model: Mapped[str] = mapped_column(String(120), default="")
+
+    document = relationship("Document", back_populates="chunks")
+    __table_args__ = (Index("ix_doc_chunks_user_doc", "user_id", "document_id"),)
 
 
 class ChatSession(Base):

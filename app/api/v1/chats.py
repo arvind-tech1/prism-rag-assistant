@@ -31,6 +31,7 @@ from app.services.rag_service import (
     get_active_model_name,
     stream_answer_question,
 )
+from app.services.vector_service import rehydrate_user_vectors
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chats", tags=["chats"])
@@ -163,6 +164,7 @@ def ask(
     scoped_ids = _resolve_scope(user.id, payload.document_ids, chat.document_ids, db)
     history = _chat_history(chat)
     names = _filename_map(user.id, db)
+    rehydrate_user_vectors(db, user.id, scoped_ids)
 
     try:
         answer, sources = answer_question(
@@ -214,6 +216,7 @@ def ask_stream(
     scoped_ids = _resolve_scope(user.id, payload.document_ids, chat.document_ids, db)
     history = _chat_history(chat)
     names = _filename_map(user.id, db)
+    rehydrate_user_vectors(db, user.id, scoped_ids)
     user_id = user.id
     session_id = chat.id
     question = payload.question

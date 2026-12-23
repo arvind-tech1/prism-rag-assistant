@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from array import array
+import base64
 import logging
 import threading
 from pathlib import Path
 from typing import Any
 
 import chromadb
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.services.providers import (
@@ -20,6 +24,17 @@ _lock = threading.Lock()
 _clients: dict[str, chromadb.PersistentClient] = {}
 
 COLLECTION_NAME = "knowledge_chunks"
+
+
+def encode_embedding_b64(vec: list[float]) -> str:
+    arr = array("f", vec)
+    return base64.b64encode(arr.tobytes()).decode("ascii")
+
+
+def decode_embedding_b64(b64: str) -> list[float]:
+    arr = array("f")
+    arr.frombytes(base64.b64decode(b64.encode("ascii")))
+    return list(arr)
 
 
 def get_collection(chroma_path: str | None = None):
@@ -56,7 +71,8 @@ def add_document_chunks(
     chunks: list[dict],
     filename: str = "",
     file_type: str = ".pdf",
-) -> int:
+    return_vectors: bool = False,
+) -> int | tuple[int, list[list[float]], str]:
     if not chunks:
         raise ValueError("No extractable text found in document")
 
@@ -92,7 +108,122 @@ def add_document_chunks(
                 "with existing indexed documents or re-index in a fresh CHROMA_PATH."
             ) from exc
         raise
+
+    if return_vectors:
+        return len(chunks), embeddings, f"{embedder.provider_name}:{embedder.model_name}"[:120]
     return len(chunks)
+
+
+def build_db_chunk_models(
+    user_id: str,
+    document_id: str,
+    chunks: list[dict],
+    embeddings: list[list[float]],
+    embedding_model: str,
+) -> list[Any]:
+    from app.models import DocumentChunk
+
+    rows: list[DocumentChunk] = []
+    for i, (item, vec) in enumerate(zip(chunks, embeddings)):
+        rows.append(
+            DocumentChunk(
+                id=f"{document_id}:{i}",
+                document_id=str(document_id),
+                user_id=str(user_id),
+                page=int(item.get("page", 1)),
+                chunk_index=int(item.get("chunk_index", i)),
+                section=str(item.get("section") or f"Page {item.get('page', 1)}")[:160],
+                text=item["text"],
+                embedding_b64=encode_embedding_b64(vec),
+                embedding_model=embedding_model[:120],
+            )
+        )
+    return rows
+
+
+def rehydrate_user_vectors(
+    db: Session,
+    user_id: str,
+    document_ids: list[str] | None = None,
+) -> int:
+    """Restore missing ChromaDB vectors from PostgreSQL/SQLite DocumentChunk records."""
+    from app.models import Document, DocumentChunk
+
+    doc_stmt = select(Document.id, Document.filename, Document.file_type).where(
+        Document.user_id == user_id
+    )
+    if document_ids:
+        doc_stmt = doc_stmt.where(Document.id.in_(list(dict.fromkeys(document_ids))))
+
+    docs_info = {doc_id: (fname, ftype) for doc_id, fname, ftype in db.execute(doc_stmt).all()}
+    if not docs_info:
+        return 0
+
+    collection = get_collection()
+    present_doc_ids: set[str] = set()
+    if collection.count() > 0:
+        existing = collection.get(
+            where=_build_where(user_id, list(docs_info.keys())),
+            include=["metadatas"],
+        )
+        for meta in existing.get("metadatas") or []:
+            if meta and meta.get("document_id"):
+                present_doc_ids.add(str(meta["document_id"]))
+
+    missing_doc_ids = [doc_id for doc_id in docs_info if doc_id not in present_doc_ids]
+    if not missing_doc_ids:
+        return 0
+
+    chunk_rows = list(
+        db.scalars(
+            select(DocumentChunk)
+            .where(
+                DocumentChunk.user_id == user_id,
+                DocumentChunk.document_id.in_(missing_doc_ids),
+            )
+            .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)
+        )
+    )
+    if not chunk_rows:
+        return 0
+
+    ids: list[str] = []
+    texts: list[str] = []
+    embeddings: list[list[float]] = []
+    metadatas: list[dict[str, Any]] = []
+    need_reembed_indices: list[int] = []
+
+    for idx, row in enumerate(chunk_rows):
+        fname, ftype = docs_info.get(row.document_id, ("", ".pdf"))
+        ids.append(row.id)
+        texts.append(row.text)
+        metadatas.append(
+            {
+                "user_id": str(user_id),
+                "document_id": str(row.document_id),
+                "page": int(row.page),
+                "chunk_index": int(row.chunk_index),
+                "section": str(row.section or f"Page {row.page}")[:120],
+                "filename": str(fname or "")[:255],
+                "file_type": str(ftype or ".pdf")[:16],
+                "embedding_model": str(row.embedding_model or "")[:120],
+            }
+        )
+        if row.embedding_b64:
+            embeddings.append(decode_embedding_b64(row.embedding_b64))
+        else:
+            embeddings.append([])
+            need_reembed_indices.append(idx)
+
+    if need_reembed_indices:
+        embedder = get_embedding_provider()
+        reembedded = embedder.embed_texts([texts[i] for i in need_reembed_indices])
+        for idx, vec in zip(need_reembed_indices, reembedded):
+            embeddings[idx] = vec
+
+    collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
+    logger.info("Rehydrated %d vector chunks from SQL for user %s", len(ids), user_id)
+    return len(ids)
 
 
 def search_chunks(
