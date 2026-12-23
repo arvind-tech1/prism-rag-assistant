@@ -258,8 +258,12 @@ def test_openai_embedding_batches_large_inputs_and_llm_stream_falls_back(monkeyp
     class _FakeEmbeddingsAPI:
         def create(self, model, input):
             batch_sizes.append(len(input))
+            # Simulate Gemini OpenAI-compat returning index=None on multi-chunk batches
             return SimpleNamespace(
-                data=[SimpleNamespace(index=i, embedding=[3.0, 4.0]) for i in range(len(input))]
+                data=[
+                    SimpleNamespace(index=None if i == 0 else i, embedding=[3.0, 4.0])
+                    for i in range(len(input))
+                ]
             )
 
     emb_provider = OpenAIEmbeddingProvider(api_key="test-key", model_name="gemini-embedding-001")

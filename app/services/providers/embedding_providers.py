@@ -139,7 +139,11 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
             for attempt in range(3):
                 try:
                     response = client.embeddings.create(model=self.model_name, input=batch)
-                    ordered = sorted(response.data, key=lambda item: item.index)
+                    # Some OpenAI-compatible providers (e.g. Gemini) return item.index=None on batches
+                    if all(getattr(item, "index", None) is not None for item in response.data):
+                        ordered = sorted(response.data, key=lambda item: item.index)
+                    else:
+                        ordered = list(response.data)
                     all_vectors.extend(_l2_normalize(list(item.embedding)) for item in ordered)
                     last_exc = None
                     break
