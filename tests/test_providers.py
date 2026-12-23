@@ -284,3 +284,48 @@ def test_openai_embedding_batches_large_inputs_and_llm_stream_falls_back(monkeyp
     llm = OpenAILLMProvider(model_name="gemini-2.5-flash", client=fake_client)
     output = "".join(llm.stream([{"role": "user", "content": "Hi"}]))
     assert output == "Fallback non-stream answer [1]."
+
+
+def test_openai_llm_404_auto_discovers_fallback_chat_model():
+    from openai import NotFoundError
+    from app.services.providers import llm_providers
+
+    llm_providers._resolved_model_cache.clear()
+    req = httpx.Request("POST", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+    resp = httpx.Response(404, request=req)
+    called_models = []
+
+    class _FakeModels:
+        def list(self):
+            return SimpleNamespace(
+                data=[
+                    SimpleNamespace(id="models/gemini-embedding-001"),
+                    SimpleNamespace(id="models/gemini-3.5-flash-lite"),
+                    SimpleNamespace(id="models/gemini-3.8-flash"),
+                ]
+            )
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            called_models.append(kwargs["model"])
+            if kwargs["model"] == "gemini-2.5-flash":
+                raise NotFoundError("Model not found", response=resp, body=None)
+            if kwargs.get("stream"):
+                return [
+                    SimpleNamespace(
+                        choices=[SimpleNamespace(delta=SimpleNamespace(content="Resolved OK!"))]
+                    )
+                ]
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="Resolved OK!"))]
+            )
+
+    fake_client = SimpleNamespace(
+        models=_FakeModels(),
+        chat=SimpleNamespace(completions=_FakeCompletions()),
+    )
+    llm = OpenAILLMProvider(model_name="gemini-2.5-flash", client=fake_client)
+    assert llm.generate([{"role": "user", "content": "Hi"}]) == "Resolved OK!"
+    assert "".join(llm.stream([{"role": "user", "content": "Hi"}])) == "Resolved OK!"
+    assert called_models == ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
+    llm_providers._resolved_model_cache.clear()

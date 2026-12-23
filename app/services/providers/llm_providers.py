@@ -7,7 +7,7 @@ from collections.abc import Generator
 from typing import Any
 
 import httpx
-from openai import APIConnectionError, APIError, AuthenticationError, OpenAI, RateLimitError
+from openai import APIConnectionError, APIError, AuthenticationError, NotFoundError, OpenAI, RateLimitError
 
 from app.core.config import settings
 from app.services.providers.base import (
@@ -21,6 +21,22 @@ logger = logging.getLogger(__name__)
 
 _client_lock = threading.Lock()
 _openai_clients: dict[str, OpenAI] = {}
+_resolved_model_cache: dict[str, str] = {}
+_NON_CHAT_KEYWORDS = (
+    "embed",
+    "imagen",
+    "veo",
+    "tts",
+    "whisper",
+    "aqa",
+    "robotics",
+    "computer-use",
+    "deep-research",
+    "audio",
+    "image",
+    "live",
+    "moderation",
+)
 
 
 def _has_repetition_loop(text: str, min_unit_len: int = 24, repeats: int = 3) -> bool:
@@ -93,6 +109,56 @@ class OpenAILLMProvider(BaseLLMProvider):
     def _client(self) -> OpenAI:
         return self._injected_client or get_openai_client()
 
+    def _cache_key(self) -> str:
+        base = (settings.OPENAI_BASE_URL or "").strip()
+        return f"{base}|{self.model_name}"
+
+    def _active_model(self) -> str:
+        return _resolved_model_cache.get(self._cache_key(), self.model_name)
+
+    def _discover_fallback_model(self, client: OpenAI, failed_model: str) -> str | None:
+        try:
+            page = client.models.list()
+            raw_ids = [getattr(m, "id", "") for m in getattr(page, "data", page) or []]
+        except Exception as exc:
+            logger.warning("Failed to list fallback models after 404: %s", exc)
+            return None
+
+        candidates: list[str] = []
+        for raw in raw_ids:
+            clean = str(raw).removeprefix("models/").strip()
+            if not clean or clean == failed_model:
+                continue
+            low = clean.lower()
+            if any(bad in low for bad in _NON_CHAT_KEYWORDS):
+                continue
+            candidates.append(clean)
+
+        if not candidates:
+            return None
+
+        def rank_key(mid: str) -> tuple[int, str]:
+            low = mid.lower()
+            if "flash-lite" in low:
+                return (0, mid)
+            if "flash" in low:
+                return (1, mid)
+            if "gemini-3" in low:
+                return (2, mid)
+            if low.startswith(("gemini-", "gpt-", "llama-")):
+                return (3, mid)
+            return (4, mid)
+
+        candidates.sort(key=rank_key)
+        chosen = candidates[0]
+        _resolved_model_cache[self._cache_key()] = chosen
+        logger.warning(
+            "Model '%s' returned 404; auto-resolved fallback chat model '%s'",
+            failed_model,
+            chosen,
+        )
+        return chosen
+
     def generate(
         self,
         messages: list[dict[str, str]],
@@ -100,8 +166,9 @@ class OpenAILLMProvider(BaseLLMProvider):
         max_tokens: int | None = None,
     ) -> str:
         client = self._client()
+        model_to_use = self._active_model()
         kwargs: dict[str, Any] = {
-            "model": self.model_name,
+            "model": model_to_use,
             "temperature": temperature,
             "messages": messages,
         }
@@ -110,6 +177,18 @@ class OpenAILLMProvider(BaseLLMProvider):
         try:
             response = client.chat.completions.create(**kwargs)
             return (response.choices[0].message.content or "").strip()
+        except NotFoundError as exc:
+            fallback = self._discover_fallback_model(client, model_to_use)
+            if fallback:
+                kwargs["model"] = fallback
+                try:
+                    response = client.chat.completions.create(**kwargs)
+                    return (response.choices[0].message.content or "").strip()
+                except Exception as retry_exc:
+                    logger.exception("OpenAI completion failed on fallback model %s", fallback)
+                    raise handle_openai_error(retry_exc) from retry_exc
+            logger.exception("OpenAI model %s not found", model_to_use)
+            raise handle_openai_error(exc) from exc
         except ProviderConfigurationError:
             raise
         except Exception as exc:
@@ -123,8 +202,9 @@ class OpenAILLMProvider(BaseLLMProvider):
         max_tokens: int | None = None,
     ) -> Generator[str, None, None]:
         client = self._client()
+        model_to_use = self._active_model()
         kwargs: dict[str, Any] = {
-            "model": self.model_name,
+            "model": model_to_use,
             "temperature": temperature,
             "messages": messages,
             "stream": True,
@@ -143,6 +223,28 @@ class OpenAILLMProvider(BaseLLMProvider):
                 if delta:
                     yielded_any = True
                     yield delta
+        except NotFoundError as exc:
+            fallback = self._discover_fallback_model(client, model_to_use)
+            if fallback:
+                kwargs["model"] = fallback
+                try:
+                    stream = client.chat.completions.create(**kwargs)
+                    for part in stream:
+                        choices = getattr(part, "choices", None) or []
+                        if not choices:
+                            continue
+                        delta_obj = getattr(choices[0], "delta", None)
+                        delta = getattr(delta_obj, "content", None) if delta_obj else None
+                        if delta:
+                            yielded_any = True
+                            yield delta
+                    return
+                except Exception as retry_exc:
+                    if not yielded_any:
+                        yield self.generate(messages=messages, temperature=temperature, max_tokens=max_tokens)
+                        return
+                    raise handle_openai_error(retry_exc) from retry_exc
+            raise handle_openai_error(exc) from exc
         except ProviderConfigurationError:
             raise
         except (AuthenticationError, RateLimitError) as exc:
@@ -161,7 +263,7 @@ class OpenAILLMProvider(BaseLLMProvider):
         configured = bool(api_key and api_key != "replace-with-your-key")
         return {
             "provider": self.provider_name,
-            "model": self.model_name,
+            "model": self._active_model(),
             "status": "configured" if configured else "unconfigured",
         }
 
